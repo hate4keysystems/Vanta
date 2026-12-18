@@ -175,14 +175,12 @@ end
 local function loadStudio()
 	local filename = "mm2_style_" .. localPlayer.UserId .. ".json"
 	local defaults = {
-		grade = 1, sky = 1, pack = 1, trail = 1, fov = 0, scale = 100, opacity = 81,
-		blur = false, cinema = false, boost = false, clean = false, meter = false,
-		private = false, notices = true, volume = 30,
-		specter = 1, prints = 1, finder = 1, obit = 1,
+		pack = 1, trail = 1, scale = 100, opacity = 81,
+		clean = false, meter = false, private = false, notices = true, volume = 30,
+		cubemap = 1, weather = 1, density = 75, shaders = false, gloss = 85, mirror = true,
 	}
-	local bounds = { grade = {1, 4}, sky = {1, 5}, trail = {1, 4},
-		specter = {1, 4}, prints = {1, 4}, finder = {1, 4}, obit = {1, 4},
-		fov = {0, 100}, scale = {70, 125}, opacity = {55, 100}, volume = {0, 100} }
+	local bounds = { trail = {1, 4}, cubemap = {1, 5}, weather = {1, 5},
+		density = {10, 100}, gloss = {10, 100}, scale = {70, 125}, opacity = {55, 100}, volume = {0, 100} }
 	local stored = sharedEnv[filename]
 	if type(stored) ~= "table" and typeof(readfile) == "function" then
 		local ok, value = pcall(function() return HttpService:JSONDecode(readfile(filename)) end)
@@ -203,7 +201,8 @@ local function loadStudio()
 				end
 			end
 			slot.pack = profilePack(raw)
-			if slot.fov < 45 then slot.fov = 0 end
+			-- Only the former wet finish migrates to Shaders. Skies remain independent.
+			if raw.shaders == nil then slot.shaders = raw.wet == 2 or raw.wet == 3 end
 		end
 		if stored.selected == i then data.selected = i end
 		data.slots[i] = slot
@@ -216,7 +215,8 @@ local function loadStudio()
 	end
 	if type(stored.pins) == "table" then
 		for key, pinned in stored.pins do
-			if defaults[key] ~= nil and pinned == true then data.pins[key] = true end
+			local id = if key == "wet" then "shaders" else key
+			if defaults[id] ~= nil and pinned == true then data.pins[id] = true end
 		end
 	end
 	local ui = { data = data, prefs = data.slots[data.selected], defaults = defaults, filters = {} }
@@ -447,9 +447,9 @@ local moduleInfo = {
 	fling = { name = "Fling", category = "Blatant", description = "Stays on the murderer until they are thrown." },
 	autowin = { name = "Auto Win", category = "Blatant", description = "As murderer, teleports to everyone and kills them." },
 	tpgun = { name = "TP to Gun", category = "Blatant", description = "Teleports you onto the dropped sheriff gun." },
-	esp = { name = "ESP", category = "Visuals", description = "Shows role, alive or dead, and distance." },
-	gunesp = { name = "Gun Highlight", category = "Visuals", description = "Highlights the gun when the sheriff drops it." },
-	fullbright = { name = "Fullbright", category = "Visuals", description = "Removes fog and turns the map bright." },
+	esp = { name = "ESP", category = "Visibility", description = "Shows role, alive or dead, and distance." },
+	gunesp = { name = "Gun Highlight", category = "Visibility", description = "Highlights the gun when the sheriff drops it." },
+	fullbright = { name = "Fullbright", category = "Visibility", description = "Removes fog and turns the map bright." },
 	antiafk = { name = "Anti AFK", category = "Blatant", description = "Simulates idle input. Disconnects are still possible." },
 }
 
@@ -501,9 +501,9 @@ for index, entry in {
 	{ "Avatar", "Emotes", "Emote player" },
 	{ "Game", "Combat", "Combat" },
 	{ "Game", "Blatant", "Movement & round tools" },
-	{ "Game", "Cases", "Case files" },
+	{ "Game", "Visibility", "Visibility" },
 	{ "Game", "Teleport", "Players" },
-	{ "Visuals", "Visuals", "Lighting & camera" },
+	{ "Visuals", "Visuals", "Environment" },
 	{ "Utility", "Utility", "Session & audio" },
 	{ "Utility", "Settings", "Menu & profiles" },
 } do
@@ -1192,7 +1192,6 @@ local savedLight = nil
 local function applyFullbright(enabled)
 	if enabled then
 		if not savedLight then
-			if studio.setSky then studio.setSky(true) end
 			savedLight = {
 				Brightness = Lighting.Brightness,
 				ClockTime = Lighting.ClockTime,
@@ -1213,7 +1212,6 @@ local function applyFullbright(enabled)
 		Lighting.Ambient = savedLight.Ambient
 		Lighting.OutdoorAmbient = savedLight.OutdoorAmbient
 		savedLight = nil
-		if not unloaded and studio.setSky then studio.setSky(false) end
 	end
 end
 
@@ -1386,7 +1384,8 @@ local function shootMurdererOnce()
 		root.CFrame = returnCF
 	end
 
-	status.Text = "Shot " .. studio.name(murderer)
+	-- A local attempt carries no authoritative hit confirmation.
+	status.Text = "Shot attempted · hit unconfirmed"
 	shooting = false
 	return true
 end
@@ -1394,8 +1393,8 @@ end
 task.spawn(function()
 	while not unloaded do
 		if flags.autoshoot and not flinging and not flags.farm then
-			local fired = shootMurdererOnce()
-			task.wait(if fired then 2.6 else 0.25)
+			local attempted = shootMurdererOnce()
+			task.wait(if attempted then 2.6 else 0.25)
 		else
 			task.wait(0.25)
 		end
@@ -2744,7 +2743,7 @@ local function installStudio()
 		end)
 	end
 
-	local saved, graphics, trailParts = {}, {}, {}
+	local trailParts = {}
 	local function restore(group)
 		for obj, changes in group do
 			if obj.Parent then
@@ -2775,77 +2774,411 @@ local function installStudio()
 		table.clear(objects)
 	end
 
-	local grades = {
-		{ "Original" },
-		{ "Warm film", 255, 234, 211, 0.08, 0.12 },
-		{ "Crisp", 242, 249, 255, 0.13, 0.18 },
-		{ "Soft dusk", 237, 214, 255, 0.045, 0.06 },
-	}
-	local times = { 0, 6.6, 13, 17.8, 0.25 }
-	local sky = {}
-	function studio.setSky(suspended)
-		restore(sky)
-		if not suspended and studio.prefs.sky > 1 then
-			override(sky, Lighting, "ClockTime", times[studio.prefs.sky])
+	-- Local scenery has a separate lifetime from the camera post-effects.
+	-- No changes to map materials, friction, collision, or avatar animation.
+	local function installScenery()
+		-- Creator Store skyboxes 340909375, 139609394028929, 92363876322534, 88374210428540.
+		-- Texture references only, in back / down / front / left / right / up order.
+		local faces = {
+			{ "Original" },
+			{ "Aurora", 340908398, 340908450, 340908468, 340908504, 340908530, 340908586 },
+			{ "Dreamlight", 105079044628291, 134313231985810, 130489795241507, 95724595325913, 112420317898416, 89018874067489 },
+			{ "Galaxy", 99468191699832, 121098906941255, 106290292308760, 102557334804626, 97361097874537, 138727520721658 },
+			{ "Rose sunset", 271042516, 271077243, 271042556, 271042310, 271042467, 271077958 },
+		}
+		local skyChanges, ownedSky, skyIndex = {}, nil, 1
+		local function skybox(index)
+			restore(skyChanges)
+			if ownedSky then
+				ownedSky:Destroy()
+				ownedSky = nil
+			end
+			skyIndex = index
+			if index == 1 then return end
+			local target = Lighting:FindFirstChildOfClass("Sky")
+			if not target then
+				ownedSky = Instance.new("Sky")
+				ownedSky.Name = "Menu_Sky"
+				target = ownedSky
+			end
+			for i, side in { "Bk", "Dn", "Ft", "Lf", "Rt", "Up" } do
+				override(skyChanges, target, "Skybox" .. side, "rbxassetid://" .. faces[index][i+1])
+			end
+			override(skyChanges, target, "CelestialBodiesShown", false)
+			if ownedSky then ownedSky.Parent = Lighting end
+			local air = Lighting:FindFirstChildOfClass("Atmosphere")
+			if air then
+				override(skyChanges, air, "Density", math.min(air.Density, 0.16))
+				override(skyChanges, air, "Haze", math.min(air.Haze, 0.45))
+				override(skyChanges, air, "Glare", 0)
+			end
 		end
-	end
-	local blur, previousLook, sceneCamera, fovTween, originalFov, goalFov
-	local function releaseFov()
-		local inProgress = fovTween and fovTween.PlaybackState == Enum.PlaybackState.Playing
-		if fovTween then fovTween:Cancel() end
-		if sceneCamera and originalFov and sceneCamera.Parent and (inProgress or math.abs(sceneCamera.FieldOfView - goalFov) < 0.1) then
-			sceneCamera.FieldOfView = originalFov
+
+		local function prop(name, size)
+			local obj = Instance.new("Part")
+			obj.Name, obj.Size, obj.Anchored = name, size, true
+			obj.CanCollide, obj.CanTouch, obj.CanQuery, obj.CastShadow = false, false, false, false
+			obj.Transparency, obj.Material = 1, Enum.Material.SmoothPlastic
+			return obj
 		end
-		sceneCamera, originalFov, fovTween, goalFov, previousLook = nil, nil, nil, nil, nil
-	end
-	local function applyFov()
-		local cam = workspace.CurrentCamera
-		local p = studio.prefs
-		if cam ~= sceneCamera then releaseFov() end
-		if not cam or (p.fov == 0 and not p.cinema) then releaseFov() return end
-		if fovTween then fovTween:Cancel() end
-		sceneCamera = cam
-		originalFov = originalFov or cam.FieldOfView
-		goalFov = if p.fov > 0 then p.fov else 58
-		fovTween = tweenService:Create(cam, TweenInfo.new(0.35), { FieldOfView = goalFov })
-		fovTween:Play()
-	end
-	local function visuals()
-		restore(saved)
-		destroy(graphics)
-		blur, previousLook = nil, nil
-		local p = studio.prefs
-		studio.setSky(flags.fullbright)
-		if p.boost then
-			override(saved, Lighting, "GlobalShadows", false)
-			for _, effect in Lighting:GetChildren() do
-				if effect:IsA("BloomEffect") or effect:IsA("SunRaysEffect") or effect:IsA("DepthOfFieldEffect") then
-					override(saved, effect, "Enabled", false)
+		local precipitation, emitter, weatherMode, rate = nil, nil, 1, 0
+		local ray = RaycastParams.new()
+		ray.FilterType = Enum.RaycastFilterType.Exclude
+		ray.RespectCanCollide = true
+		local function weather(mode)
+			if precipitation then precipitation:Destroy() end
+			precipitation, emitter, weatherMode = nil, nil, mode
+			if mode == 1 then return end
+			local rain, snow = mode == 2, mode == 3
+			local tint = if rain then Color3.fromRGB(172,207,255) elseif snow then theme.text
+				elseif mode == 4 then Color3.fromRGB(255,156,190) else Color3.fromRGB(240,136,55)
+			precipitation = prop("Menu_Weather", Vector3.new(38, 0.1, 38))
+			emitter = Instance.new("ParticleEmitter")
+			emitter.Enabled = false
+			emitter.Texture = if rain then "rbxasset://textures/particles/SquareParticle.png"
+				elseif snow then "rbxasset://textures/particles/smoke_main.dds"
+				elseif mode == 4 then "rbxassetid://243344623" else "rbxassetid://8571250514"
+			emitter.EmissionDirection = Enum.NormalId.Bottom
+			emitter.Orientation = if rain then Enum.ParticleOrientation.FacingCameraWorldUp else Enum.ParticleOrientation.FacingCamera
+			emitter.Squash = NumberSequence.new(if rain then 3.3 else 0)
+			emitter.Size = NumberSequence.new(if rain then 0.16 elseif snow then 0.23 else 0.42)
+			emitter.Color = ColorSequence.new(tint, tint:Lerp(theme.text, 0.38))
+			emitter.LightInfluence = 0.18
+			emitter.LightEmission = if rain then 0.28 else 0.13
+			emitter.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.09, if rain then 0.46 else 0.08),
+				NumberSequenceKeypoint.new(0.78, if rain then 0.52 else 0.12),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			emitter.Speed = if rain then NumberRange.new(53, 59) elseif snow then NumberRange.new(6, 8) else NumberRange.new(5, 7)
+			emitter.Lifetime = if rain then NumberRange.new(0.48) elseif snow then NumberRange.new(3.8) else NumberRange.new(4.3)
+			emitter.Acceleration = if rain then Vector3.new(6,-12,0) else Vector3.new(0.95,0,0.38)
+			emitter.SpreadAngle = if rain then Vector2.new(3,3) else Vector2.new(19,19)
+			if rain then
+				emitter.Rotation = NumberRange.new(-4)
+			else
+				emitter.Rotation = NumberRange.new(-180,180)
+				emitter.RotSpeed = NumberRange.new(-115,115)
+			end
+			rate = if rain then 390 elseif snow then 98 else 50
+			emitter.Parent, precipitation.Parent = precipitation, workspace
+		end
+		local function placeWeather(center)
+			local roof = workspace:Raycast(center, Vector3.new(0, 72, 0), ray)
+			if roof then
+				if emitter.Enabled then
+					emitter.Enabled = false
+					emitter:Clear()
+				end
+				return
+			end
+			local wind = if weatherMode == 2 then 0 else -3
+			precipitation.CFrame = CFrame.new(center + Vector3.new(wind, 19, 0))
+			emitter.Enabled = true
+		end
+
+		-- Reflectance samples Lighting's active sky. A translucent skin keeps
+		-- the underlying texture, material and physics of each map part intact.
+		local coats, light = {}, {}
+		local shellFolder, added, removing
+		local area = OverlapParams.new()
+		area.FilterType = Enum.RaycastFilterType.Exclude
+		area.MaxParts = 0
+		local nonQuery, pending, nextPart = {}, {}, 1
+		local function suitable(part)
+			if not part:IsA("BasePart") or part:IsA("Terrain") or not part.Anchored then return false end
+			if part.Transparency > 0.2 or part.LocalTransparencyModifier > 0.2 then return false end
+			if part.Material == Enum.Material.Neon or part.Material == Enum.Material.Glass then return false end
+			local s = part.Size
+			if math.max(s.X*s.Y, s.X*s.Z, s.Y*s.Z) < 0.25 then return false end
+			local model = part:FindFirstAncestorOfClass("Model")
+			return not (model and model:FindFirstChildOfClass("Humanoid"))
+		end
+		local function forget(part)
+			local shell = coats[part]
+			if shell then
+				coats[part] = nil
+				shell:Destroy()
+			end
+		end
+		local function clearWet()
+			if added then
+				added:Disconnect()
+				removing:Disconnect()
+				added, removing = nil, nil
+			end
+			if shellFolder then
+				shellFolder:Destroy()
+				shellFolder = nil
+			end
+			table.clear(coats)
+			table.clear(nonQuery)
+			table.clear(pending)
+			restore(light)
+		end
+		local function startWet()
+			shellFolder = Instance.new("Folder")
+			shellFolder.Name, shellFolder.Parent = "Menu_Reflections", workspace
+			override(light, Lighting, "EnvironmentSpecularScale", 1)
+			-- Spatial queries omit decorative floors with CanQuery disabled.
+			local function inspect(item)
+				if item:IsA("BasePart") and not item.CanQuery and item.Parent ~= shellFolder then
+					nonQuery[item] = true
+				end
+			end
+			for _, item in workspace:GetDescendants() do inspect(item) end
+			added = workspace.DescendantAdded:Connect(inspect)
+			removing = workspace.DescendantRemoving:Connect(function(item)
+				nonQuery[item] = nil
+				if coats[item] then forget(item) end
+			end)
+		end
+		local function skin(part)
+			local shell
+			if part:IsA("Part") and not part:FindFirstChildWhichIsA("DataModelMesh") then
+				shell = prop("Menu_Gloss", part.Size)
+				shell.Shape = part.Shape
+			elseif part.Archivable and (part:IsA("MeshPart") or part:IsA("PartOperation")
+				or part:IsA("WedgePart") or part:IsA("CornerWedgePart") or part:IsA("Part")) then
+				-- Retain silhouettes on wedges, unions, paving meshes and trims.
+				shell = part:Clone()
+				if not shell then return end
+				for _, child in shell:GetChildren() do
+					if child:IsA("DataModelMesh") then
+						child:ClearAllChildren()
+						if child:IsA("SpecialMesh") then child.TextureId = "" end
+					else
+						child:Destroy()
+					end
+				end
+				if shell:IsA("MeshPart") then shell.TextureID = "" end
+				if shell:IsA("PartOperation") then shell.UsePartColor = true end
+				for _, tag in shell:GetTags() do shell:RemoveTag(tag) end
+				shell.Name, shell.Anchored = "Menu_Gloss", true
+				shell.CanCollide, shell.CanTouch, shell.CanQuery, shell.CastShadow = false, false, false, false
+				shell.Material, shell.MaterialVariant = Enum.Material.SmoothPlastic, ""
+			end
+			return shell
+		end
+		local function refreshSurfaces(center)
+			local nearby = workspace:GetPartBoundsInRadius(center, 135, area)
+			for part in nonQuery do
+				if not part.CanQuery and (part.Position-center).Magnitude <= 135 + part.Size.Magnitude * 0.5 then
+					table.insert(nearby, part)
+				end
+			end
+			local seen = {}
+			table.clear(pending)
+			nextPart = 1
+			for _, part in nearby do
+				if not seen[part] and suitable(part) then
+					seen[part] = true
+					table.insert(pending, part)
+				end
+			end
+			for part in coats do
+				if not seen[part] then forget(part) end
+			end
+		end
+		local function finishSurface(part, strength)
+			local shell = coats[part]
+			if not shell then
+				shell = skin(part)
+				if not shell then return end
+				coats[part] = shell
+			end
+			local size = part.Size
+			local slab = shell:IsA("Part") and shell.Shape == Enum.PartType.Block
+				and not shell:FindFirstChildWhichIsA("DataModelMesh")
+				and math.abs(part.CFrame.UpVector.Y) > 0.999 and size.Y <= math.min(size.X, size.Z)
+			if slab then
+				-- Align adjacent tile boundaries exactly so transparent layers don't stack.
+				shell.Size = Vector3.new(size.X, 0.001, size.Z)
+				shell.CFrame = part.CFrame + Vector3.yAxis * (size.Y * 0.5 + 0.01)
+			else
+				shell.Size, shell.CFrame = size + Vector3.one * 0.028, part.CFrame
+			end
+			shell.Color = part.Color:Lerp(theme.base, 0.36)
+			shell.Transparency = 1 - strength * 0.58
+			shell.Reflectance = 0.20 + strength * 0.59
+			shell.Parent = shellFolder
+		end
+		local function processSurfaces()
+			if nextPart > #pending then return end
+			local strength = studio.prefs.gloss / 100
+			-- Limit work per frame, never the total number of tiles to cover.
+			local untilTime = os.clock() + 0.002
+			repeat
+				local part = pending[nextPart]
+				nextPart += 1
+				if part:IsDescendantOf(workspace) and suitable(part) then
+					finishSurface(part, strength)
+				end
+			until nextPart > #pending or os.clock() >= untilTime
+		end
+
+		-- Only render a visual copy of this player's body. No tools, scripts,
+		-- constraints or effects enter the viewport. The live rig drives each pose.
+		local layer, view, lens, rig, links, dirty
+		local watchers = {}
+		local function clearMirror()
+			for _, connection in watchers do connection:Disconnect() end
+			table.clear(watchers)
+			if layer then layer:Destroy() end
+			layer, view, lens, rig, links = nil, nil, nil, nil, nil
+		end
+		local function copyBody(character)
+			if rig then rig:Destroy() end
+			rig, links, dirty = Instance.new("Model"), {}, false
+			for _, src in character:GetDescendants() do
+				if src:IsA("BasePart") and src.Archivable and src.Transparency < 1 and #links < 48
+					and (src.Parent == character or src.Parent:IsA("Accessory")) then
+					local part = src:Clone()
+					for _, child in part:GetChildren() do
+						if child:IsA("DataModelMesh") or child:IsA("Decal") or child:IsA("SurfaceAppearance") then
+							child:ClearAllChildren()
+						else
+							child:Destroy()
+						end
+					end
+					part.Anchored, part.CanCollide, part.CastShadow = true, false, false
+					part.LocalTransparencyModifier = 0
+					part.Parent = rig
+					table.insert(links, { src, part })
+				elseif src.Parent == character and src.Archivable and (src:IsA("Clothing") or src:IsA("ShirtGraphic") or src:IsA("CharacterMesh")) then
+					local piece = src:Clone()
+					piece:ClearAllChildren()
+					piece.Parent = rig
+				end
+			end
+			-- Keep the source rig type for classic shirts and pants.
+			local source = character:FindFirstChildOfClass("Humanoid")
+			local mannequin = (source and source.Archivable and source:Clone()) or Instance.new("Humanoid")
+			mannequin:ClearAllChildren()
+			mannequin.RequiresNeck = false
+			mannequin.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+			mannequin.Parent = rig
+			rig.Parent = view
+		end
+		local function mirror(character, root, cam)
+			if view then view.Visible = false end
+			if not root or not cam then return end
+			local eye = cam.CFrame.Position
+			local distance = (root.Position - eye).Magnitude
+			if distance < 2.4 or distance > 52 then return end
+			local floor = workspace:Raycast(root.Position, Vector3.new(0,-9,0), ray)
+			if not floor or floor.Normal.Y < 0.985 or not suitable(floor.Instance) then return end
+			local y = floor.Position.Y
+			if eye.Y < y + 0.4 then return end
+			local function flip(v) return Vector3.new(v.X, -v.Y, v.Z) end
+			local plane = Vector3.new(0,2*y,0)
+			local projected = flip(root.Position) + plane
+			local _, onScreen = cam:WorldToViewportPoint(projected)
+			if not onScreen then return end
+			local contact = workspace:Raycast(eye, projected-eye, ray)
+			if not contact or contact.Normal.Y < 0.985 or math.abs(contact.Position.Y - y) > 0.25
+				or not suitable(contact.Instance) then return end
+			if not layer then
+				layer = Instance.new("ScreenGui")
+				layer.Name, layer.DisplayOrder, layer.IgnoreGuiInset, layer.ResetOnSpawn = "Menu_Reflection", -10, true, false
+				layer.Parent = guiParent
+				view = Instance.new("ViewportFrame")
+				view.BackgroundTransparency, view.Size = 1, UDim2.fromScale(1,1)
+				view.Ambient, view.LightColor = Color3.fromRGB(162,163,177), Color3.fromRGB(125,121,105)
+				view.ImageColor3 = Color3.fromRGB(205,217,229)
+				lens = Instance.new("Camera")
+				lens.Parent, view.CurrentCamera, view.Parent = view, lens, layer
+				local function invalidate(item)
+					if item:IsA("BasePart") or item:IsA("Clothing") or item:IsA("Accessory") or item:IsA("Humanoid") then dirty = true end
+				end
+				table.insert(watchers, character.DescendantAdded:Connect(invalidate))
+				table.insert(watchers, character.DescendantRemoving:Connect(invalidate))
+				dirty = true
+			end
+			if dirty then copyBody(character) end
+			lens.CFrame, lens.FieldOfView = cam.CFrame, cam.FieldOfView
+			view.ImageTransparency = 1 - studio.prefs.gloss * 0.0058
+			for _, pair in links do
+				local cf = pair[1].CFrame
+				pair[2].CFrame = CFrame.fromMatrix(flip(cf.Position)+plane, -flip(cf.RightVector), flip(cf.UpVector))
+				pair[2].Transparency = pair[1].Transparency
+			end
+			view.Visible = true
+		end
+
+		local lastAvatar, lastCenter, update, gloss
+		local sampleTime, scanTime, poseTime = 0, 0, 0
+		local function tick(dt)
+			local cam, character = workspace.CurrentCamera, localPlayer.Character
+			if character ~= lastAvatar then
+				clearMirror()
+				lastAvatar, lastCenter = character, nil
+				local omit = if character then {character} else {}
+				ray.FilterDescendantsInstances, area.FilterDescendantsInstances = omit, omit
+			end
+			if not cam then
+				if view then view.Visible = false end
+				if emitter then emitter.Enabled = false end
+				return
+			end
+			local root = character and character:FindFirstChild("HumanoidRootPart")
+			local center = if root then root.Position else cam.CFrame.Position
+			sampleTime += dt
+			scanTime += dt
+			poseTime += dt
+			if emitter and sampleTime >= 0.15 then
+				sampleTime = 0
+				placeWeather(center)
+			end
+			if shellFolder then
+				if not lastCenter or (nextPart > #pending and
+					(scanTime >= 1.5 or (scanTime >= 0.35 and (lastCenter-center).Magnitude > 10))) then
+					scanTime, lastCenter = 0, center
+					refreshSurfaces(center)
+				end
+				processSurfaces()
+				if studio.prefs.mirror and poseTime >= 1/30 then
+					poseTime = 0
+					mirror(character, root, cam)
 				end
 			end
 		end
-		local g = grades[p.grade]
-		if p.grade > 1 then
-			create(graphics, "ColorCorrectionEffect", Lighting, {
-				TintColor = Color3.fromRGB(g[2], g[3], g[4]), Contrast = g[5], Saturation = g[6], Brightness = 0.02,
-			})
-			if not p.boost then
-				create(graphics, "BloomEffect", Lighting, { Intensity = 0.22, Size = 22, Threshold = 1.1 })
-				create(graphics, "SunRaysEffect", Lighting, { Intensity = 0.07, Spread = 0.6 })
+		local function sync()
+			local p = studio.prefs
+			if p.cubemap ~= skyIndex then skybox(p.cubemap) end
+			if weatherMode ~= p.weather then
+				weather(p.weather)
+				sampleTime = 1
+			end
+			if emitter then emitter.Rate = rate * p.density / 100 end
+			if p.shaders and not shellFolder then
+				startWet()
+				lastCenter = nil
+			elseif not p.shaders and shellFolder then
+				clearWet()
+			end
+			if gloss ~= p.gloss then
+				gloss, lastCenter = p.gloss, nil
+			end
+			if not p.shaders or not p.mirror then clearMirror() end
+			if p.shaders or emitter then
+				if not update then update = RunService.RenderStepped:Connect(tick) end
+			elseif update then
+				update:Disconnect()
+				update, lastAvatar = nil, nil
 			end
 		end
-		if p.blur and not p.boost then blur = create(graphics, "BlurEffect", Lighting, { Size = 0 }) end
-		if p.cinema then
-			local layer = create(graphics, "ScreenGui", guiParent, {
-				DisplayOrder = screen.DisplayOrder - 1, IgnoreGuiInset = true, ResetOnSpawn = false,
-			})
-			for _, y in { 0, 0.915 } do
-				create(graphics, "Frame", layer, { BorderSizePixel = 0, BackgroundColor3 = theme.base,
-					Size = UDim2.fromScale(1, 0.085), Position = UDim2.fromScale(0, y) })
-			end
+		local function close()
+			if update then update:Disconnect() end
+			clearMirror()
+			clearWet()
+			weather(1)
+			skybox(1)
 		end
-		applyFov()
+		return { faces = faces, sync = sync, close = close }
 	end
+	local scenery = installScenery()
 
 	local originals, watched, added = {}, nil, nil
 	local function applyAnimations(character)
@@ -2941,10 +3274,6 @@ local function installStudio()
 		local p = studio.prefs
 		if key == "pack" or key == "trail" then
 			avatar(localPlayer.Character)
-		elseif key == "grade" or key == "sky" or key == "boost" or key == "blur" or key == "cinema" then
-			visuals()
-		elseif key == "fov" then
-			applyFov()
 		elseif key == "private" then
 			panel.Visible = false
 			if refreshPlayerList and (currentCategory == "Game" or studio.query ~= "") then refreshPlayerList() end
@@ -2972,9 +3301,6 @@ local function installStudio()
 			box.LayoutOrder = spec.order - (if pinned then 100 else 0)
 			value.Text = if choices then cycleLabel(choices, v) .. "   ›" else (if v then "On" else "Off")
 			value.TextColor3 = if v == false then theme.subtle else theme.text
-			if key == "blur" and studio.prefs.boost then hint.Text = "Paused while FPS Boost is on"
-			elseif key == "sky" and flags.fullbright then hint.Text = "Turn off Fullbright to see the sky"
-			else hint.Text = detail end
 		end
 		track(pin.Activated, function()
 			data.pins[key] = if data.pins[key] then nil else true
@@ -2988,11 +3314,19 @@ local function installStudio()
 			changed(key)
 			notify(name .. "   /   " .. (if choices then cycleLabel(choices, p[key]) else value.Text))
 		end)
+		return spec
 	end
-	local function slider(page, key, title, minimum, maximum, step, suffix)
-		local box = card(page, title, 52)
-		local spec = studio.filters[#studio.filters]
-		spec.key = key
+	local function slider(page, key, title, minimum, maximum, step, suffix, parent)
+		local box
+		if parent then
+			box = block(parent.box, 0, 49, 512, 52, theme.text)
+			box.BackgroundTransparency = 1
+		else
+			box = card(page, title, 52)
+		end
+		local spec = parent or studio.filters[#studio.filters]
+		local originalDraw = spec.draw
+		if not parent then spec.key = key end
 		caption(box, title, 14, 0, 160, 52, 14, theme.text)
 		local reset = button(box, "Reset_" .. key, "", 421, 4, 80, 44)
 		reset.TextXAlignment = Enum.TextXAlignment.Right
@@ -3002,8 +3336,13 @@ local function installStudio()
 		local thumb = block(rail, 0, 0, 12, 12, theme.text, 6)
 		thumb.AnchorPoint = Vector2.new(0.5, 0.5)
 		spec.draw = function()
+			if parent then
+				originalDraw()
+				box.Visible = if key == "gloss" then studio.prefs.shaders else studio.prefs.weather ~= 1
+				parent.box.Size = UDim2.fromOffset(512, if box.Visible then 101 else 58)
+			end
 			local v = studio.prefs[key]
-			reset.Text = if key == "fov" and v == 0 then "Default" else v .. suffix
+			reset.Text = v .. suffix
 			thumb.Position = UDim2.fromScale(math.clamp((v - minimum) / (maximum - minimum), 0, 1), 0.5)
 		end
 		local function slide(x)
@@ -3015,12 +3354,15 @@ local function installStudio()
 			if key == "opacity" then
 				frame.BackgroundTransparency = (100 - v) / 100
 				panel.BackgroundTransparency = frame.BackgroundTransparency
-			elseif key == "volume" then musicVolume()
-			elseif key == "fov" then applyFov() end
+			elseif key == "volume" then musicVolume() end
 		end
 		track(bar.InputBegan, function(input)
 			if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
-			activeSlider = { input = input, apply = slide, finish = function() fitMenu() studio.save() end }
+			activeSlider = { input = input, apply = slide, finish = function()
+				fitMenu()
+				scenery.sync()
+				studio.save()
+			end }
 			slide(input.Position.X)
 		end)
 		track(reset.Activated, function()
@@ -3043,19 +3385,35 @@ local function installStudio()
 			if i == data.selected then return end
 			data.selected = i
 			studio.prefs = data.slots[i]
-			visuals()
 			avatar(localPlayer.Character)
 			repaint()
 			local savedToDisk = studio.save()
 			notify("Profile " .. i .. (if savedToDisk then " selected" else " selected for this session"))
 		end)
 	end
-	setting("Visuals", "grade", "Shaders", "Color, bloom and soft sunlight", grades)
-	setting("Visuals", "sky", "Sky lighting", "Change the local time of day", { "Original", "Sunrise", "Day", "Sunset", "Night" })
-	setting("Visuals", "boost", "FPS Boost", "Reduce shadows, bloom and lens effects")
-	slider("Visuals", "fov", "Field of view", 45, 100, 1, "°")
-	setting("Visuals", "blur", "Motion blur", "Subtle blur while turning the camera")
-	setting("Visuals", "cinema", "Cinema", "Letterbox with a smooth zoom")
+	do
+		local weather = setting("Visuals", "weather", "Weather", "Pauses under cover", { "Off", "Rain", "Snow", "Petals", "Autumn" })
+		weather.aliases = "weather density rain snow cherry blossoms petals autumn falling leaves"
+		slider("Visuals", "density", "Density", 10, 100, 5, "%", weather)
+		local skies = setting("Visuals", "cubemap", "Skies", "Original uses the map's own sky", scenery.faces)
+		skies.aliases = "custom skies skybox aurora northern lights green dreamlight galaxy purple rose sunset"
+		local shader = setting("Visuals", "shaders", "Shaders", "Wet look with the current sky")
+		shader.aliases = "shiny oily wet reflective floors reflection glossy gloss strength avatar mirror"
+		slider("Visuals", "gloss", "Gloss", 10, 100, 5, "%", shader)
+		local mirror = button(shader.box, "Option_mirror", "", 247, 9, 110, 40)
+		mirror.BackgroundColor3, mirror.BackgroundTransparency = theme.text, 0.92
+		corner(mirror, 10)
+		local draw = shader.draw
+		shader.draw = function()
+			draw()
+			mirror.Visible = studio.prefs.shaders
+			mirror.Text = if studio.prefs.mirror then "Avatar on" else "Avatar off"
+		end
+		track(mirror.Activated, function()
+			studio.prefs.mirror = not studio.prefs.mirror
+			changed("mirror")
+		end)
+	end
 	-- A compact picker opens in place. Search can also reveal a pack directly.
 	do
 		local box = card("Character", "Animation pack", 58)
@@ -3219,585 +3577,6 @@ local function installStudio()
 	track(nextSong.Activated, advance)
 	slider("Utility", "volume", "Music volume", 0, 100, 5, "%")
 
-	-- Local case files. One open card at a time, with session progress kept
-	-- across tab switches and respawns. These never read other players' data.
-	local function installCases()
-		local rng = Random.new()
-		local function shuffled(source)
-			local copy = table.clone(source)
-			for i = #copy, 2, -1 do
-				local j = rng:NextInteger(1, i)
-				copy[i], copy[j] = copy[j], copy[i]
-			end
-			return copy
-		end
-		local function ink(b, selected)
-			b.BackgroundTransparency = if selected then 0 else 0.91
-			b.TextColor3 = if selected then theme.base else theme.text
-		end
-		local function key(box, id, title, x, y, width, onClick)
-			local b = button(box, id, title, x, y, width, 35)
-			b.BackgroundColor3 = theme.text
-			corner(b, 9)
-			ink(b, false)
-			track(b.Activated, onClick)
-			return b
-		end
-		local function line(box, text, y)
-			local label = caption(box, text, 14, y, 484, 20, 13, theme.subtle)
-			label.Font = Enum.Font.Gotham
-			return label
-		end
-		local active
-		local function file(id, title, subtitle, aliases, height)
-			local box = card("Cases", title, 58)
-			local spec = studio.filters[#studio.filters]
-			spec.aliases = subtitle .. " " .. aliases
-			box.Name = id
-			local header = button(box, id .. "Open", "+", 0, 0, 496, 58)
-			header.TextXAlignment, header.TextSize = Enum.TextXAlignment.Right, 18
-			caption(header, title, 14, 7, 448, 21, 14, theme.text)
-			caption(header, subtitle, 14, 27, 448, 21, 12, theme.subtle).Font = Enum.Font.Gotham
-			local body = block(box, 0, 58, 512, height, theme.text)
-			body.Visible, body.BackgroundTransparency = false, 1
-			local function expand(open)
-				body.Visible = open
-				header.Text = if open then "−" else "+"
-				box.Size = UDim2.fromOffset(512, 58 + (if open then height else 0))
-			end
-			track(header.Activated, function()
-				local open = not body.Visible
-				if active then active(false) end
-				active = if open then expand else nil
-				expand(open)
-				if open then
-					task.defer(function()
-						if unloaded or not body.Visible or not box.Visible or not pages.Cases.Visible then return end
-						local y = (box.AbsolutePosition.Y - list.AbsolutePosition.Y) / math.max(menuScale.Scale, 0.1)
-						list.CanvasPosition = Vector2.new(0, math.max(0, list.CanvasPosition.Y + y))
-					end)
-				end
-			end)
-			return body
-		end
-
-		do
-			local box = file("Casebook", "Round journal", "Log your own results by role. Last 50 entries this session.",
-				"casebook sheriff innocent murderer hero win streak history stats", 130)
-			local roles = { "Innocent", "Sheriff", "Murderer", "Hero" }
-			local role, history = 1, {}
-			local summary = line(box, "", 49)
-			local recent = line(box, "", 78)
-			local pick
-			local function draw()
-				local wins, played, roleWins, streak = 0, 0, 0, 0
-				local marks = {}
-				for i, row in history do
-					if row.won then wins += 1 end
-					if row.role == role then
-						played += 1
-						if row.won then roleWins += 1 end
-					end
-					if i == streak + 1 and row.won then streak += 1 end
-					if i <= 5 then table.insert(marks, roles[row.role]:sub(1, 1) .. (if row.won then " W" else " L")) end
-				end
-				pick.Text = roles[role] .. "   ›"
-				summary.Text = string.format("%d / %d wins overall     ·     %d in a row     ·     %s   %d / %d", wins, #history, streak, roles[role], roleWins, played)
-				recent.Text = if #marks == 0 then "Choose your role and tap Win or Loss after a round." else "Newest first      " .. table.concat(marks, "     /     ")
-			end
-			local function log(won)
-				table.insert(history, 1, { role = role, won = won })
-				history[51] = nil
-				draw()
-			end
-			pick = key(box, "JournalRole", "", 14, 2, 150, function()
-				role = role % #roles + 1
-				draw()
-			end)
-			key(box, "JournalWin", "Win", 172, 2, 102, function() log(true) end)
-			key(box, "JournalLoss", "Loss", 282, 2, 102, function() log(false) end)
-			key(box, "JournalUndo", "Undo", 392, 2, 106, function()
-				if history[1] then
-					table.remove(history, 1)
-					draw()
-				end
-			end)
-			draw()
-		end
-
-		do
-			local box = file("Bingo", "Lobby bingo", "Mark sights across rounds. Complete rows, columns or diagonals.",
-				"challenge board observation checklist scavenger", 182)
-			local pool = { "Matching outfits", "Gold weapon", "Dancing duo", "Floating pet", "A radio", "Pumpkin head",
-				"Two sheriffs' hats", "A secret door", "Snow effect", "A trade request", "Tiny avatar", "Rainbow trail",
-				"A beach ball", "A teddy bear", "A bacon hair", "A skateboard", "A lobby fountain", "A sword on a back",
-				"Same map twice", "A ghost costume", "A hero victory", "A coin in a vent", "A jukebox", "A full coin bag" }
-			local patterns = { {1,2,3}, {4,5,6}, {7,8,9}, {1,4,7}, {2,5,8}, {3,6,9}, {1,5,9}, {3,5,7} }
-			local tiles, marks = {}, {}
-			local score = line(box, "", 138)
-			local function draw()
-				local n = 0
-				for _, row in patterns do
-					if marks[row[1]] and marks[row[2]] and marks[row[3]] then n += 1 end
-				end
-				for i, tile in tiles do ink(tile, marks[i]) end
-				score.Text = if n == 0 then "Tap to mark or undo a sighting." else "BINGO     /     " .. n .. " of 8 lines"
-			end
-			local function reset()
-				local deck = shuffled(pool)
-				marks = { [5] = true }
-				for i, tile in tiles do tile.Text = if i == 5 then "FREE" else deck[i] end
-				draw()
-			end
-			for i = 1, 9 do
-				tiles[i] = key(box, "Bingo" .. i, "", 14 + (i-1)%3*164, 2 + math.floor((i-1)/3)*42, 156, function()
-					if i ~= 5 then
-						marks[i] = not marks[i]
-						draw()
-					end
-				end)
-			end
-			key(box, "BingoReset", "New board", 370, 130, 128, reset)
-			reset()
-		end
-
-		do
-			local box = file("Vault", "Bank safe", "Crack three different digits from 0 to 5 in six tries.",
-				"safecracker vault bank mystery code logic puzzle mastermind", 212)
-			local secret, guess, wheels, rows = {}, {}, {}, {}
-			local tries, done = 0, false
-			local hint = line(box, "", 46)
-			local function reset()
-				secret = shuffled({0,1,2,3,4,5})
-				guess, tries, done = {0,1,2}, 0, false
-				for i, b in wheels do b.Text = tostring(guess[i]) end
-				for _, row in rows do row.Text = "" end
-				hint.Text = "Tap digits to cycle. Exact = right spot. Misplaced = wrong spot."
-			end
-			local function check()
-				if done then return end
-				if guess[1] == guess[2] or guess[1] == guess[3] or guess[2] == guess[3] then
-					hint.Text = "Each digit must be different. No attempt used."
-					return
-				end
-				local exact, misplaced = 0, 0
-				for i, digit in guess do
-					for j = 1, 3 do
-						if digit == secret[j] then
-							if i == j then exact += 1 else misplaced += 1 end
-						end
-					end
-				end
-				tries += 1
-				rows[tries].Text = string.format("%02d      %d  %d  %d          %d exact     /     %d misplaced", tries, guess[1], guess[2], guess[3], exact, misplaced)
-				done = exact == 3 or tries == 6
-				if exact == 3 then hint.Text = "Vault open! Solved in " .. tries .. " / 6."
-				elseif done then hint.Text = "Locked out. The combination was " .. table.concat(secret, " ", 1, 3) .. "."
-				else hint.Text = (6 - tries) .. " guesses left. Tap digits to adjust your code." end
-			end
-			for i = 1, 3 do
-				wheels[i] = key(box, "Dial" .. i, "", 14 + (i-1)*70, 2, 62, function()
-					if done then return end
-					guess[i] = (guess[i] + 1) % 6
-					wheels[i].Text = tostring(guess[i])
-				end)
-			end
-			for i = 1, 6 do rows[i] = line(box, "", 68 + (i-1)*21) end
-			ink(key(box, "VaultCheck", "Try code", 224, 2, 142, check), true)
-			key(box, "VaultReset", "New safe", 374, 2, 124, reset)
-			reset()
-		end
-
-		do
-			local box = file("Pairs", "Evidence pairs", "Match six pairs of evidence cards. Beat your best move count.",
-				"memory game lobby flip matching clues", 180)
-			local cards, deck, matched = {}, {}, {}
-			local first, pending, best
-			local moves, found = 0, 0
-			local score = line(box, "", 138)
-			local function draw()
-				for i, b in cards do
-					local face = matched[i] or first == i or pending == i
-					b.Text = if face then deck[i] else "?"
-					ink(b, matched[i])
-				end
-				score.Text = string.format("%d / 6 pairs    ·    %d moves    ·    Best   %s", found, moves, tostring(best or "—"))
-			end
-			local function reset()
-				local pool = shuffled({ "Sheriff", "Coin", "Knife", "Key", "Footprint", "Safe", "Radio", "Vent", "Mask", "Badge", "Pet", "Glove" })
-				for i = 1, 6 do pool[i + 6] = pool[i] end
-				deck, matched, first, pending = shuffled(pool), {}, nil, nil
-				moves, found = 0, 0
-				draw()
-			end
-			local function flip(i)
-				if pending or matched[i] or first == i then return end
-				if not first then
-					first = i
-					draw()
-					return
-				end
-				moves += 1
-				if deck[first] == deck[i] then
-					matched[first], matched[i] = true, true
-					found += 1
-					first = nil
-					if found == 6 then
-						best = math.min(best or moves, moves)
-						notify("Evidence matched in " .. moves .. " moves")
-					end
-				else
-					pending = i
-					local round = deck
-					task.delay(0.8, function()
-						if unloaded or round ~= deck then return end
-						first, pending = nil, nil
-						draw()
-					end)
-				end
-				draw()
-			end
-			for i = 1, 12 do
-				cards[i] = key(box, "Pair" .. i, "", 14 + (i-1)%4*123, 2 + math.floor((i-1)/4)*42, 115, function() flip(i) end)
-			end
-			key(box, "PairsReset", "New deal", 370, 130, 128, reset)
-			reset()
-		end
-
-		do
-			local box = file("Whodunit", "Whodunit", "One fictional culprit. Use four statements to solve the case.",
-				"detective logic alibi suspects deduction puzzle testimonies", 210)
-			local names, clues, labels, choices = { "Ash", "Kit", "Rae", "Fox" }, {}, {}, {}
-			local culprit, solved, streak = 1, false, 0
-			local prompt, result = line(box, "", 0), line(box, "", 172)
-			local function truth(i, accused)
-				local claim = clues[i]
-				return if claim > 0 then claim == accused else -claim ~= accused
-			end
-			local function reset()
-				-- Exhaust the four possible culprits. Only offer a unique solution.
-				local total
-				for attempt = 1, 25 do
-					for i = 1, 4 do
-						clues[i] = rng:NextInteger(1, 4) * (if rng:NextInteger(0, 1) == 0 then 1 else -1)
-					end
-					if attempt == 25 then clues = {1,1,-2,-3} end
-					local counts = {0,0,0,0}
-					for who = 1, 4 do
-						for i = 1, 4 do if truth(i, who) then counts[who] += 1 end end
-					end
-					for _, who in shuffled({1,2,3,4}) do
-						local n = counts[who]
-						if n == 0 or n == 4 then continue end
-						local unique = true
-						for other, count in counts do
-							if who ~= other and n == count then unique = false end
-						end
-						if unique then
-							culprit, total = who, n
-							break
-						end
-					end
-					if total then break end
-				end
-				solved = false
-				prompt.Text = "Exactly " .. total .. (if total == 1 then " statement is true." else " statements are true.") .. " Who did it?"
-				for i, claim in clues do
-					local name = names[math.abs(claim)]
-					local say = if math.abs(claim) == i then (if claim > 0 then "I did it." else "I am innocent.")
-						else name .. (if claim > 0 then " did it." else " is innocent.")
-					labels[i].Text = names[i] .. "     /     " .. say
-					ink(choices[i], false)
-				end
-				result.Text = "Pick one suspect.     Streak   " .. streak
-			end
-			local function accuse(who)
-				if solved then return end
-				solved = true
-				streak = if who == culprit then streak + 1 else 0
-				ink(choices[culprit], true)
-				for i, label in labels do label.Text ..= if truth(i, culprit) then "     ·     TRUE" else "     ·     FALSE" end
-				result.Text = (if who == culprit then "Correct!   " else "It was " .. names[culprit] .. ".   ") .. "Streak   " .. streak
-			end
-			for i, name in names do
-				labels[i] = line(box, "", 23 + (i-1)*23)
-				choices[i] = key(box, "Accuse" .. i, name, 14 + (i-1)*123, 122, 115, function() accuse(i) end)
-			end
-			key(box, "CaseReset", "New case", 370, 164, 128, reset)
-			reset()
-		end
-	end
-	installCases()
-
-	-- Profile effects only touch our own character, temporary scenery and HUD.
-	local function installLocalEffects()
-		setting("Character", "specter", "Pocket ghost", "A floating shoulder companion with three faces", { "Off", "Boo", "Sleepy", "Shade" })
-		setting("Character", "prints", "Phantom footprints", "Leave fading shoe prints on the ground", { "Off", "Chalk", "Ink", "Ice" })
-		setting("Visuals", "finder", "Evidence camera", "Screenshot frames with a live timer or thirds grid", { "Off", "CCTV", "Film", "Grid" })
-		setting("Visuals", "obit", "Last words", "Show a knockout card when your avatar dies", { "Off", "Case file", "Noir", "Comedy" })
-
-		local rng = Random.new()
-		local character, human, root, born, dead
-		local died, added, removed, walking, float
-		local friend, report, finder, clockLabel, clockStart
-		local face, footprints, lens = 1, 1, 1
-		local pool = {}
-		local function clearGhost()
-			if float then
-				float:Cancel()
-				float = nil
-			end
-			if friend then
-				friend:Destroy()
-				friend = nil
-			end
-			face = 1
-		end
-		local function ghost(mode)
-			clearGhost()
-			if mode == 1 then return end
-			face = mode
-			friend = Instance.new("BillboardGui")
-			friend.Name, friend.Adornee = "PocketGhost", root
-			friend.Size = UDim2.fromOffset(48, 52)
-			friend.StudsOffset = Vector3.new(1.85, 1.1, 0)
-			friend.LightInfluence, friend.MaxDistance = 0, 55
-			friend.Parent = localPlayer:FindFirstChildOfClass("PlayerGui") or guiParent
-			local shell = if mode == 4 then theme.button else theme.text
-			local eyes = if mode == 4 then theme.text else theme.base
-			block(friend, 6, 4, 36, 36, shell, 18)
-			block(friend, 6, 21, 36, 18, shell)
-			for i = 0, 2 do block(friend, 6 + i*12, 33, 12, 13, shell, 6) end
-			for _, x in {14, 28} do
-				local eye = block(friend, x, 18, 6, if mode == 3 then 2 else 8, eyes, 3)
-				if mode == 4 then eye.Rotation = if x == 14 then -24 else 24 end
-			end
-			block(friend, 22, 27, 4, if mode == 2 then 6 else 2, eyes, 2)
-			if mode == 3 then caption(friend, "z", 35, 0, 12, 14, 12, theme.text) end
-			float = tweenService:Create(friend, TweenInfo.new(1.25, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
-				{ StudsOffset = Vector3.new(1.85, 1.58, 0) })
-			float:Play()
-		end
-
-		local function clearSteps()
-			if walking then
-				walking:Disconnect()
-				walking = nil
-			end
-			for _, piece in pool do
-				piece.fade:Cancel()
-				piece.part:Destroy()
-			end
-			table.clear(pool)
-			footprints = 1
-		end
-		local function steps(mode)
-			clearSteps()
-			if mode == 1 then return end
-			footprints = mode
-			local paint = if mode == 2 then theme.text elseif mode == 3 then theme.base else Color3.fromRGB(150, 227, 255)
-			local params = RaycastParams.new()
-			params.FilterType = Enum.RaycastFilterType.Exclude
-			params.FilterDescendantsInstances = { character }
-			params.RespectCanCollide = true
-			local previous, elapsed, cursor, side = root.Position, 0, 0, 1
-			-- Recycle at most twelve two-piece soles. No touch, query or collision.
-			local function stamp(cf, length)
-				cursor = cursor % 24 + 1
-				local item = pool[cursor]
-				if not item then
-					local part = Instance.new("Part")
-					part.Name, part.Anchored, part.CastShadow = "LocalFootprint", true, false
-					part.CanCollide, part.CanTouch, part.CanQuery = false, false, false
-					part.Size, part.Color = Vector3.new(0.38, 0.025, length), paint
-					part.Material = Enum.Material.SmoothPlastic
-					item = { part = part, fade = tweenService:Create(part, TweenInfo.new(1.6, Enum.EasingStyle.Linear), { Transparency = 1 }) }
-					pool[cursor] = item
-				end
-				item.fade:Cancel()
-				item.part.CFrame, item.part.Transparency = cf, 0.23
-				item.part.Parent = workspace
-				item.fade:Play()
-			end
-			walking = RunService.Heartbeat:Connect(function(dt)
-				elapsed += dt
-				if elapsed < 0.1 or not root or not root.Parent or not human or not human.Parent then return end
-				elapsed = 0
-				local pos = root.Position
-				local motion = (pos - previous) * Vector3.new(1, 0, 1)
-				if human.FloorMaterial == Enum.Material.Air or human.Sit or motion.Magnitude > 9 then
-					previous = pos
-					return
-				end
-				if motion.Magnitude < 2.5 then return end
-				previous = pos
-				local right = motion.Unit:Cross(Vector3.yAxis)
-				local hit = workspace:Raycast(pos + right * (0.35 * side), Vector3.new(0, -6, 0), params)
-				if not hit or hit.Normal.Y < 0.65 then return end
-				local normal = hit.Normal
-				local lateral = motion:Cross(normal).Unit
-				local cf = CFrame.fromMatrix(hit.Position + normal * 0.035, lateral, normal)
-				stamp(cf * CFrame.new(0, 0, -0.16), 0.51)
-				stamp(cf * CFrame.new(0, 0, 0.31), 0.24)
-				side = -side
-			end)
-		end
-
-		local function timecode(t)
-			local seconds = math.floor(os.clock() - t)
-			return string.format("%02d:%02d", math.floor(seconds / 60), seconds % 60)
-		end
-		local function clearReport()
-			if report then
-				report:Destroy()
-				report = nil
-			end
-		end
-		local function knockout()
-			if dead or unloaded then return end
-			dead = true
-			clearGhost()
-			clearSteps()
-			local mode = studio.prefs.obit
-			if mode == 1 or studio.prefs.clean then return end
-			local lines = {
-				[2] = { "Case closed", "Witness unavailable", "End of statement" },
-				[3] = { "The hallway fell silent.", "The last clue was mine.", "A shadow took the stand." },
-				[4] = { "I was just here for the coins.", "Tell my pet I tried.", "That was my good side." },
-			}
-			local choices = lines[mode]
-			local box = block(screen, 0, 0, 310, 70, theme.base, 15)
-			box.Name, box.AnchorPoint, box.Position = "KnockoutCard", Vector2.new(0.5, 0), UDim2.fromScale(0.5, 0.16)
-			box.BackgroundTransparency, box.ZIndex = 0.17, 25
-			stroke(box, 0.7)
-			local title = caption(box, choices[rng:NextInteger(1, #choices)], 10, 9, 290, 26, 16, theme.text)
-			local detail = caption(box, "TIME OBSERVED     /     " .. timecode(born), 10, 36, 290, 22, 11, theme.subtle)
-			title.TextXAlignment, detail.TextXAlignment = Enum.TextXAlignment.Center, Enum.TextXAlignment.Center
-			report = box
-			task.delay(4, function() if report == box then clearReport() end end)
-		end
-		local function tickClock()
-			if clockLabel then clockLabel.Text = "CAM  01     /     " .. timecode(clockStart) end
-		end
-		local function frameCamera(mode)
-			if finder then
-				finder:Destroy()
-				finder, clockLabel = nil, nil
-			end
-			lens = mode
-			if mode == 1 then return end
-			finder = block(screen, 0, 0, 0, 0, theme.text)
-			finder.Name, finder.Size, finder.BackgroundTransparency = "EvidenceFrame", UDim2.fromScale(1, 1), 1
-			finder.ZIndex = 0
-			local function mark(x, y, w, h, alpha)
-				local edge = block(finder, 0, 0, w, h, theme.text)
-				edge.AnchorPoint, edge.Position = Vector2.new(x, y), UDim2.fromScale(0.05 + x*0.9, 0.09 + y*0.82)
-				edge.BackgroundTransparency = alpha
-				return edge
-			end
-			for x = 0, 1 do
-				for y = 0, 1 do
-					mark(x, y, 28, 2, 0.2)
-					mark(x, y, 2, 28, 0.2)
-				end
-			end
-			if mode == 2 then
-				clockLabel = caption(finder, "", 0, 0, 184, 28, 14, theme.text)
-				clockLabel.Font, clockLabel.TextStrokeTransparency = Enum.Font.Code, 0.25
-				clockLabel.Position = UDim2.new(0.05, 14, 0.91, -40)
-				clockStart = os.clock()
-				tickClock()
-			elseif mode == 3 then
-				for x = 0, 1 do
-					for i = 1, 16 do
-						local hole = mark(x, 0, 9, 15, 0.3)
-						hole.Position = UDim2.fromScale(0.02 + x*0.96, i/17 - 0.01)
-					end
-				end
-				local tag = caption(finder, "MM2    /    35 MM", 0, 0, 170, 20, 13, theme.text)
-				tag.Position, tag.TextStrokeTransparency = UDim2.new(0.05, 14, 0.91, -32), 0.25
-			else
-				for i = 1, 2 do
-					mark(i/3, 0, 1, 0, 0.67).Size = UDim2.new(0, 1, 0.82, 0)
-					mark(0, i/3, 0, 1, 0.67).Size = UDim2.new(0.9, 0, 0, 1)
-				end
-			end
-		end
-
-		local obit
-		local function sync()
-			local p = studio.prefs
-			local mode = if p.clean then 1 else p.finder
-			if mode ~= lens then frameCamera(mode) end
-			if p.clean or obit ~= p.obit then clearReport() end
-			obit = p.obit
-			local live = root and human and not dead and human.Health > 0
-			local wantedFace = if live then p.specter else 1
-			local wantedPrints = if live then p.prints else 1
-			if wantedFace ~= face then ghost(wantedFace) end
-			if wantedPrints ~= footprints then steps(wantedPrints) end
-		end
-		local function refreshRig()
-			if not character or unloaded then return end
-			local nextRoot = character:FindFirstChild("HumanoidRootPart")
-			local nextHuman = character:FindFirstChildOfClass("Humanoid")
-			if root == nextRoot and human == nextHuman then return end
-			clearGhost()
-			clearSteps()
-			if human ~= nextHuman then
-				if died then
-					died:Disconnect()
-					died = nil
-				end
-				human = nextHuman
-				if human then
-					dead = human.Health <= 0
-					died = human.Died:Connect(knockout)
-				end
-			end
-			root = nextRoot
-			sync()
-		end
-		local function bind(nextCharacter)
-			if died then
-				died:Disconnect()
-				died = nil
-			end
-			if added then
-				added:Disconnect()
-				added = nil
-			end
-			if removed then
-				removed:Disconnect()
-				removed = nil
-			end
-			clearGhost()
-			clearSteps()
-			character, human, root = nextCharacter, nil, nil
-			if not character then return end
-			clearReport()
-			born, dead = os.clock(), false
-			added = character.ChildAdded:Connect(refreshRig)
-			removed = character.ChildRemoved:Connect(refreshRig)
-			refreshRig()
-		end
-		track(localPlayer.CharacterAdded, bind)
-		track(localPlayer.CharacterRemoving, function(old)
-			if old == character then bind(nil) end
-		end)
-		bind(localPlayer.Character)
-		return {
-			sync = sync,
-			tickClock = tickClock,
-			close = function()
-				bind(nil)
-				clearReport()
-				frameCamera(1)
-			end,
-		}
-	end
-	local localEffects = installLocalEffects()
-
 	local meter = caption(screen, "", 14, 80, 174, 28, 12, theme.text)
 	meter.Name = "Performance"
 	meter.BackgroundColor3, meter.BackgroundTransparency = theme.base, 0.3
@@ -3805,7 +3584,7 @@ local function installStudio()
 	corner(meter, 9)
 	repaint = function()
 		local p = studio.prefs
-		localEffects.sync()
+		scenery.sync()
 		for _, spec in studio.filters do if spec.draw then spec.draw() end end
 		for i, slot in slots do
 			slot.BackgroundTransparency = if i == data.selected then 0 else 0.92
@@ -3823,28 +3602,13 @@ local function installStudio()
 
 	local seconds, frames, elapsed = 0, 0, 0
 	local rounds, lastMap = 0, nil
-	local lastFullbright = flags.fullbright
 	track(RunService.RenderStepped, function(dt)
-		local cam = workspace.CurrentCamera
-		local p = studio.prefs
-		if cam ~= sceneCamera and (p.cinema or p.fov > 0) then applyFov() end
-		if blur and cam then
-			local look = cam.CFrame.LookVector
-			local amount = if previousLook then math.clamp((look - previousLook).Magnitude / math.max(dt, 0.001) * 1.7, 0, 8) else 0
-			blur.Size += (amount - blur.Size) * math.min(dt * 11, 1)
-			previousLook = look
-		end
 		seconds += dt
 		frames += 1
 		elapsed += dt
 		if elapsed < 1 then return end
 		local fps = math.floor(frames / elapsed + 0.5)
-		localEffects.tickClock()
 		frames, elapsed = 0, 0
-		if lastFullbright ~= flags.fullbright then
-			lastFullbright = flags.fullbright
-			repaint()
-		end
 		local map = getCoinContainer()
 		if map and map ~= lastMap then
 			rounds += 1
@@ -3951,18 +3715,13 @@ local function installStudio()
 		summaryLabel.Visible = searching
 		summaryLabel.Text = total .. (if total == 1 then " match" else " matches") .. " across all tabs"
 	end
-	visuals()
 	avatar(localPlayer.Character)
 	repaint()
 	return function()
 		if menuTween then menuTween:Cancel() end
 		stopSong()
-		localEffects.close()
+		scenery.close()
 		avatar(nil)
-		restore(sky)
-		restore(saved)
-		destroy(graphics)
-		releaseFov()
 	end
 end
 
