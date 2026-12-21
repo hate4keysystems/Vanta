@@ -21,7 +21,7 @@ end
 local camera = workspace.CurrentCamera
 
 local flags = { aimbot = false, autoshoot = false, flight = false, farm = false, esp = false, fling = false, noclip = false, speed = false, infjump = false, clicktp = false, fullbright = false, antiafk = false }
-local options = { flySpeed = 55, farmDepth = 3, farmSpeed = 36, walkSpeed = 28, farmFull = "fling" }
+local options = { flySpeed = 55, farmDepth = 3, farmSpeed = 36, walkSpeed = 28, resetOnFull = false }
 local keybinds = { menu = Enum.KeyCode.RightShift, aimbot = nil, autoshoot = nil, flight = nil, farm = nil, esp = nil, fling = nil }
 
 local keyNames = {
@@ -299,14 +299,14 @@ track(touchGrip.Activated, function() setMenuVisible(true) end)
 -- Keep search reachable even when the content is scrolled.
 local search = Instance.new("TextBox")
 search.Name = "GlobalSearch"
-search.Position = UDim2.fromOffset(323, 23)
-search.Size = UDim2.fromOffset(215, 33)
+search.Position = UDim2.fromOffset(361, 23)
+search.Size = UDim2.fromOffset(177, 33)
 search.BackgroundColor3 = theme.text
 search.BackgroundTransparency = 0.91
 search.BorderSizePixel = 0
 search.ClearTextOnFocus = false
 search.Font = Enum.Font.Gotham
-search.PlaceholderText = "Search all modules"
+search.PlaceholderText = "Search modules"
 search.PlaceholderColor3 = theme.subtle
 search.Text = ""
 search.TextColor3 = theme.text
@@ -319,10 +319,10 @@ do
 	pad.PaddingLeft = UDim.new(0, 31)
 	pad.PaddingRight = UDim.new(0, 32)
 	pad.Parent = search
-	local ring = block(frame, 334, 33, 10, 10, theme.text, 5)
+	local ring = block(frame, 372, 33, 10, 10, theme.text, 5)
 	ring.BackgroundTransparency = 1
 	stroke(ring, 0.22)
-	block(frame, 341, 43, 6, 1, theme.subtle, 1).Rotation = 45
+	block(frame, 379, 43, 6, 1, theme.subtle, 1).Rotation = 45
 	local clear = Instance.new("TextButton")
 	clear.Name = "ClearSearch"
 	clear.Position = UDim2.fromOffset(505, 23)
@@ -436,24 +436,24 @@ end
 
 local moduleOrder = { "aimbot", "autoshoot", "flight", "noclip", "speed", "infjump", "clicktp", "farm", "antiafk", "fling", "autowin", "tpgun", "esp", "gunesp", "fullbright" }
 local moduleInfo = {
-	aimbot = { name = "Aimbot", category = "Combat", description = "Pins your cursor to the murderer's body." },
-	autoshoot = { name = "Auto Shoot", category = "Combat", description = "Equips gun and shoots the murderer (blinks behind walls)." },
+	aimbot = { name = "Silent Aim", category = "Combat", description = "If the murderer is on screen, your shot goes to them." },
+	autoshoot = { name = "Auto Shoot", category = "Combat", description = "Equips the gun and shoots the murderer." },
 	flight = { name = "Flight", category = "Blatant", description = "Fly through walls in the direction you face." },
 	noclip = { name = "Noclip", category = "Blatant", description = "Walk through walls and floors." },
 	speed = { name = "Speed", category = "Blatant", description = "Raises your walk speed." },
 	infjump = { name = "Infinite Jump", category = "Blatant", description = "Jump again in midair." },
-	clicktp = { name = "Click TP", category = "Blatant", description = "Click the world to teleport there." },
+	clicktp = { name = "Click TP", category = "Destinations", description = "Click the world to teleport there." },
 	farm = { name = "Auto Farm", category = "Blatant", description = "Glides just under the floor and picks up coins." },
 	fling = { name = "Fling", category = "Blatant", description = "Stays on the murderer until they are thrown." },
 	autowin = { name = "Auto Win", category = "Blatant", description = "As murderer, teleports to everyone and kills them." },
-	tpgun = { name = "TP to Gun", category = "Blatant", description = "Teleports you onto the dropped sheriff gun." },
+	tpgun = { name = "TP to Gun", category = "Destinations", description = "Teleports you onto the dropped sheriff gun." },
 	esp = { name = "ESP", category = "Visibility", description = "Shows role, alive or dead, and distance." },
 	gunesp = { name = "Gun Highlight", category = "Visibility", description = "Highlights the gun when the sheriff drops it." },
 	fullbright = { name = "Fullbright", category = "Visibility", description = "Removes fog and turns the map bright." },
 	antiafk = { name = "Anti AFK", category = "Blatant", description = "Simulates idle input. Disconnects are still possible." },
 }
 
-local categories = { "Avatar", "Game", "Visuals", "Utility" }
+local categories = { "Avatar", "Game", "Teleport", "Visuals", "Utility" }
 local currentCategory = "Avatar"
 local playerRows = {}
 local refreshPlayerList
@@ -473,7 +473,7 @@ local function showCategory(name)
 	listening, activeSlider = nil, nil
 	refreshMenuBind()
 	search.Text = ""
-	if name == "Game" and refreshPlayerList then refreshPlayerList() end
+	if name == "Teleport" and refreshPlayerList then refreshPlayerList() end
 	studio.filter("")
 	list.CanvasPosition = studio.scroll[name] or Vector2.zero
 end
@@ -481,13 +481,13 @@ end
 for index, name in categories do
 	local tab = Instance.new("TextButton")
 	tab.Name = name
-	tab.Position = UDim2.fromOffset(12 + (index - 1) * 76, 22)
-	tab.Size = UDim2.fromOffset(76, 41)
+	tab.Position = UDim2.fromOffset(12 + (index - 1) * 68, 22)
+	tab.Size = UDim2.fromOffset(68, 41)
 	tab.BackgroundTransparency = 1
 	tab.Text, tab.TextSize, tab.Font = name, 14, Enum.Font.GothamMedium
 	tab.TextColor3 = theme.subtle
 	tab.Parent = frame
-	block(tab, 12, 40, 52, 2, theme.text, 1).Name = "Mark"
+	block(tab, 8, 40, 52, 2, theme.text, 1).Name = "Mark"
 	tabButtons[name] = tab
 	track(tab.MouseEnter, function() tab.TextColor3 = theme.text end)
 	track(tab.MouseLeave, function()
@@ -502,7 +502,8 @@ for index, entry in {
 	{ "Game", "Combat", "Combat" },
 	{ "Game", "Blatant", "Movement & round tools" },
 	{ "Game", "Visibility", "Visibility" },
-	{ "Game", "Teleport", "Players" },
+	{ "Teleport", "Destinations", "Teleport tools" },
+	{ "Teleport", "Teleport", "Players" },
 	{ "Visuals", "Visuals", "Environment" },
 	{ "Utility", "Utility", "Session & audio" },
 	{ "Utility", "Settings", "Menu & profiles" },
@@ -1053,7 +1054,7 @@ end
 local farmHold = false
 local pausingFarm = false
 local diedDuringRound = false
-local coinsGoneAt = nil
+local bag = { limit = 50, full = false, container = getCoinContainer(), nextScan = 0 }
 
 local function playerIsAlive()
 	local character = localPlayer.Character
@@ -1092,10 +1093,10 @@ local function isInLobby(position)
 end
 
 local function canFarmNow()
-	if not playerIsAlive() or diedDuringRound then
+	if bag.full or diedDuringRound or not playerIsAlive() then
 		return false
 	end
-	if getCoinContainer() == nil then
+	if not bag.container or getCoinContainer() ~= bag.container then
 		return false
 	end
 	local root = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart")
@@ -1115,9 +1116,6 @@ local skippedCoins = {}
 local coinAttempt = nil
 local coinAttemptAt = 0
 local coinHadTouch = false
-local coinsCollected = 0
-local farmBagFull = false
-local countedCoins = {}
 
 local function getCoinRoot(object, container)
 	local current = object
@@ -1284,6 +1282,72 @@ local function hasLineOfSight(fromPos, toPos, ignoreList)
 	return hit == nil
 end
 
+local function murdererAimPoint(requireView)
+	local _, murdererRoot = findMurderer()
+	if not murdererRoot or not murdererRoot.Parent then
+		return nil
+	end
+	local vel = murdererRoot.AssemblyLinearVelocity
+	local lead = Vector3.new(vel.X, 0, vel.Z) * 0.08
+	if lead.Magnitude > 3 then
+		lead = lead.Unit * 3
+	end
+	local aim = murdererRoot.Position + lead
+	if requireView then
+		camera = workspace.CurrentCamera
+		if not camera then
+			return nil
+		end
+		local offset = murdererRoot.Position - camera.CFrame.Position
+		if offset.Magnitude >= 0.05 and camera.CFrame.LookVector:Dot(offset.Unit) < 0.05 then
+			return nil
+		end
+	end
+	return aim
+end
+
+local function findShotRemote(gun)
+	local beam = gun:FindFirstChild("CreateBeam", true)
+	if beam then
+		if beam:IsA("RemoteFunction") or beam:IsA("RemoteEvent") then
+			return beam
+		end
+		local remote = beam:FindFirstChildOfClass("RemoteFunction") or beam:FindFirstChildOfClass("RemoteEvent")
+		if remote then
+			return remote
+		end
+	end
+	local shoot = gun:FindFirstChild("Shoot") or gun:FindFirstChild("Shoot", true) or gun:FindFirstChild("ShootGun", true)
+	if shoot and (shoot:IsA("RemoteEvent") or shoot:IsA("RemoteFunction")) then
+		return shoot
+	end
+	return nil
+end
+
+local function fireGunAt(gun, aim)
+	local remote = findShotRemote(gun)
+	if not remote or not aim then
+		return false
+	end
+	return pcall(function()
+		if remote.Name == "Shoot" then
+			local character = localPlayer.Character
+			local root = character and character:FindFirstChild("HumanoidRootPart")
+			local ray = root and root:FindFirstChild("GunRaycastAttachment")
+			local origin = if ray and ray:IsA("Attachment") then ray.WorldCFrame elseif root then root.CFrame else CFrame.new(aim)
+			if remote:IsA("RemoteEvent") then
+				remote:FireServer(origin, CFrame.new(aim))
+			else
+				remote:InvokeServer(origin, CFrame.new(aim))
+			end
+		elseif remote:IsA("RemoteFunction") then
+			remote:InvokeServer(1, aim, "AH2")
+		else
+			remote:FireServer(1, aim, "AH2")
+		end
+	end)
+end
+
 local function shootMurdererOnce()
 	if shooting or flinging or unloaded then
 		return false
@@ -1316,10 +1380,11 @@ local function shootMurdererOnce()
 	end
 
 	shooting = true
-	local aimPart = murdererRoot.Parent:FindFirstChild("UpperTorso") or murdererRoot.Parent:FindFirstChild("Torso") or murdererRoot
-	local vel = murdererRoot.AssemblyLinearVelocity
-	local lead = if vel.Magnitude > 1 then vel * 0.08 else Vector3.zero
-	local aimPos = aimPart.Position + lead
+	local aimPos = murdererAimPoint(false)
+	if not aimPos then
+		shooting = false
+		return false
+	end
 
 	local ignore = { character, murdererRoot.Parent }
 	local container = getCoinContainer()
@@ -1328,64 +1393,53 @@ local function shootMurdererOnce()
 	end
 
 	local returnCF = nil
-	if not hasLineOfSight(root.Position + Vector3.new(0, 1.5, 0), aimPos, ignore) then
+	local close = (root.Position - murdererRoot.Position).Magnitude <= 10
+	if not close or not hasLineOfSight(root.Position + Vector3.new(0, 1.5, 0), aimPos, ignore) then
+		local blinkPos = murdererRoot.Position + Vector3.new(0, 0, 4)
 		local offsets = {
-			Vector3.new(0, 0, 8),
-			Vector3.new(0, 0, -8),
-			Vector3.new(8, 0, 0),
-			Vector3.new(-8, 0, 0),
-			Vector3.new(0, 8, 0),
+			Vector3.new(0, 0, 4),
+			Vector3.new(0, 0, -4),
+			Vector3.new(4, 0, 0),
+			Vector3.new(-4, 0, 0),
 		}
-		local blinkPos = nil
 		for _, offset in offsets do
-			local candidate = aimPos + offset
-			if hasLineOfSight(aimPos, candidate, ignore) then
+			local candidate = murdererRoot.Position + offset
+			if hasLineOfSight(candidate, aimPos, ignore) then
 				blinkPos = candidate
 				break
 			end
 		end
-		if blinkPos then
-			returnCF = root.CFrame
-			root.AssemblyLinearVelocity = Vector3.zero
-			root.AssemblyAngularVelocity = Vector3.zero
-			root.CFrame = CFrame.lookAt(blinkPos, aimPos)
-			RunService.Heartbeat:Wait()
-		end
+		returnCF = root.CFrame
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+		root.CFrame = CFrame.lookAt(blinkPos, aimPos)
+		RunService.Heartbeat:Wait()
+		RunService.Heartbeat:Wait()
 	end
 
-	local beam = gun:FindFirstChild("CreateBeam", true)
-	local remote = beam and beam:FindFirstChildOfClass("RemoteFunction")
-	if remote then
-		pcall(function()
-			remote:InvokeServer(1, aimPos, "AH2")
-		end)
-	else
+	aimPos = murdererAimPoint(false) or aimPos
+	local fired = fireGunAt(gun, aimPos)
+	if not fired then
 		camera = workspace.CurrentCamera
 		local oldCamCF = camera and camera.CFrame
 		if camera then
 			camera.CFrame = CFrame.new(camera.CFrame.Position, aimPos)
-			if typeof(mousemoveabs) == "function" then
-				local screenPos = camera:WorldToViewportPoint(aimPos)
-				if screenPos.Z > 0 then
-					mousemoveabs(screenPos.X, screenPos.Y)
-				end
-			end
 		end
 		gun:Activate()
-		task.wait(0.05)
+		task.wait(0.08)
 		if camera and oldCamCF then
 			camera.CFrame = oldCamCF
 		end
 	end
 
 	if returnCF and root.Parent then
+		task.wait(0.12)
 		root.AssemblyLinearVelocity = Vector3.zero
 		root.AssemblyAngularVelocity = Vector3.zero
 		root.CFrame = returnCF
 	end
 
-	-- A local attempt carries no authoritative hit confirmation.
-	status.Text = "Shot attempted · hit unconfirmed"
+	status.Text = if fired then "Shot fired at the murderer" else "Shot attempted"
 	shooting = false
 	return true
 end
@@ -1696,7 +1750,7 @@ local function saveConfig()
 			aimbot = flags.aimbot == true,
 			autoshoot = flags.autoshoot == true,
 			flight = flags.flight == true,
-			farm = flags.farm == true,
+			farm = farmHold,
 			esp = flags.esp == true,
 			fling = flags.fling == true,
 			autowin = flags.autowin == true,
@@ -1714,7 +1768,7 @@ local function saveConfig()
 			farmSpeed = options.farmSpeed,
 			walkSpeed = options.walkSpeed,
 		},
-		farmFull = options.farmFull,
+		resetOnFull = options.resetOnFull,
 		keybinds = binds,
 	}
 	sharedEnv.MM2Config = payload
@@ -1792,6 +1846,8 @@ local function setFlag(id, enabled)
 			coinAttempt = nil
 			coinHadTouch = false
 		elseif wasFarm then
+			bag.pending, bag.lastReading = nil, nil
+			bag.hud, bag.nextScan = nil, 0
 			local wasUnderground = farmPos ~= nil
 			if not pausingFarm then
 				farmHold = false
@@ -1900,13 +1956,35 @@ local function pauseFarm(reason)
 	status.Text = reason or "Farm paused until the next round"
 end
 
+-- A map swap can replace the container between polls without a visible lobby gap.
+function bag.observe(container, now)
+	if container then
+		bag.missingSince = nil
+	else
+		bag.missingSince = bag.missingSince or now
+		if now - bag.missingSince < 1 then return end
+	end
+	if container == bag.container then return end
+	if flags.farm then pauseFarm() end
+	bag.container = container
+	bag.outcome = nil
+	bag.pending, bag.lastReading = nil, nil
+	bag.hud, bag.nextScan = nil, 0
+	bag.full = false
+	diedDuringRound = false
+	table.clear(skippedCoins)
+	table.clear(coinCache)
+	coinCacheAt = 0
+end
+
 local function watchLocalCharacter(character)
 	local humanoid = character:WaitForChild("Humanoid", 5)
 	if not humanoid or unloaded then
 		return
 	end
 	track(humanoid.Died, function()
-		if getCoinContainer() ~= nil then
+		if character ~= localPlayer.Character then return end
+		if bag.container and getCoinContainer() == bag.container then
 			diedDuringRound = true
 		end
 		if flags.farm then
@@ -2092,6 +2170,24 @@ local function openSettings(id)
 	elseif id == "farm" then
 		addSlider(1, "Depth", "farmDepth", 2, 5)
 		addSlider(2, "Speed", "farmSpeed", 20, 48)
+		local reset = Instance.new("TextButton")
+		reset.Name = "ResetOnFull"
+		reset.BackgroundTransparency = 1
+		reset.Size = UDim2.new(1, 0, 0, 36)
+		reset.LayoutOrder = 3
+		reset.Text = ""
+		reset.Parent = panelBody
+		caption(reset, "Reset at full bag", 0, 0, 165, 36, 13, theme.text)
+		local bar = block(reset, 0, 8, 40, 20, theme.button, 10)
+		bar.Position = UDim2.new(1, -40, 0, 8)
+		local view = { track = bar, knob = block(bar, 0, 0, 16, 16, theme.text, 8) }
+		view.knob.AnchorPoint = Vector2.new(0, 0.5)
+		paintToggle(view, options.resetOnFull)
+		reset.Activated:Connect(function()
+			options.resetOnFull = not options.resetOnFull
+			paintToggle(view, options.resetOnFull)
+			saveConfig()
+		end)
 		local fullNote = Instance.new("TextLabel")
 		fullNote.BackgroundTransparency = 1
 		fullNote.Size = UDim2.new(1, 0, 0, 48)
@@ -2101,8 +2197,8 @@ local function openSettings(id)
 		fullNote.TextXAlignment = Enum.TextXAlignment.Left
 		fullNote.TextYAlignment = Enum.TextYAlignment.Top
 		fullNote.TextColor3 = theme.subtle
-		fullNote.Text = "Stops at 40 estimated coins without combat or a character reset."
-		fullNote.LayoutOrder = 3
+		fullNote.Text = "Pauses when the coin bag shows " .. bag.limit .. " or Full! Enable reset to respawn then."
+		fullNote.LayoutOrder = 4
 		fullNote.Parent = panelBody
 	elseif id == "speed" then
 		addSlider(1, "Walk speed", "walkSpeed", 16, 50)
@@ -3276,7 +3372,7 @@ local function installStudio()
 			avatar(localPlayer.Character)
 		elseif key == "private" then
 			panel.Visible = false
-			if refreshPlayerList and (currentCategory == "Game" or studio.query ~= "") then refreshPlayerList() end
+			if refreshPlayerList and (currentCategory == "Teleport" or studio.query ~= "") then refreshPlayerList() end
 		end
 		repaint()
 		studio.save()
@@ -3696,7 +3792,7 @@ local function installStudio()
 			display(spec.page, spec.box, hit)
 		end
 		for player, row in playerRows do
-			display("Teleport", row, matches(normalize("game players teleport " .. studio.playerQuery(player))))
+			display("Teleport", row, matches(normalize("players teleport " .. studio.playerQuery(player))))
 		end
 		for id, section in studio.sections do
 			local n = counts[id] or 0
@@ -3906,11 +4002,11 @@ refreshPlayerList = function()
 end
 
 track(Players.PlayerAdded, function()
-	if currentCategory == "Game" or studio.query ~= "" then refreshPlayerList() end
+	if currentCategory == "Teleport" or studio.query ~= "" then refreshPlayerList() end
 end)
 track(Players.PlayerRemoving, function()
 	task.defer(function()
-		if not unloaded and (currentCategory == "Game" or studio.query ~= "") then refreshPlayerList() end
+		if not unloaded and (currentCategory == "Teleport" or studio.query ~= "") then refreshPlayerList() end
 	end)
 end)
 
@@ -3978,7 +4074,7 @@ local function loadConfig()
 	loadingConfig = true
 	if type(data.options) == "table" then
 		for key, value in data.options do
-			if options[key] ~= nil and type(value) == "number" then
+			if type(options[key]) == "number" and type(value) == "number" then
 				options[key] = value
 			end
 		end
@@ -3986,9 +4082,7 @@ local function loadConfig()
 		options.farmDepth = math.clamp(options.farmDepth, 2, 5)
 		options.walkSpeed = math.clamp(options.walkSpeed or 28, 16, 50)
 	end
-	if data.farmFull == "fling" or data.farmFull == "reset" or data.farmFull == "both" then
-		options.farmFull = data.farmFull
-	end
+	options.resetOnFull = data.resetOnFull == true
 	if type(data.keybinds) == "table" then
 		for id, name in data.keybinds do
 			if (id == "menu" or moduleInfo[id]) and type(name) == "string" then
@@ -4021,65 +4115,72 @@ refreshMenuBind()
 local mouseScaleX = 1
 local mouseScaleY = 1
 
-local function lockOntoBody()
-	if unloaded or not flags.aimbot then
+local shotHooked = false
+
+local function installShotRedirect()
+	if shotHooked or typeof(hookmetamethod) ~= "function" or typeof(getnamecallmethod) ~= "function" then
 		return
 	end
-	local _, body = findMurderer()
-	camera = workspace.CurrentCamera
-	if not body or not camera then
+	local wrap = if typeof(newcclosure) == "function" then newcclosure else function(fn)
+		return fn
+	end
+	local old
+	local ok = pcall(function()
+		old = hookmetamethod(game, "__namecall", wrap(function(self, ...)
+			local args = table.pack(...)
+			local redirected = false
+			pcall(function()
+				if unloaded or not flags.aimbot or typeof(self) ~= "Instance" then
+					return
+				end
+				local method = getnamecallmethod()
+				if method ~= "InvokeServer" and method ~= "FireServer" then
+					return
+				end
+				local gun = localPlayer.Character and localPlayer.Character:FindFirstChild("Gun")
+				if not gun or not self:IsDescendantOf(gun) then
+					return
+				end
+				local aim = murdererAimPoint(true)
+				if not aim then
+					return
+				end
+				if typeof(args[2]) == "Vector3" then
+					args[2] = aim
+					redirected = true
+				elseif typeof(args[2]) == "CFrame" then
+					args[2] = CFrame.new(aim)
+					redirected = true
+				end
+			end)
+			if redirected then
+				return old(self, table.unpack(args, 1, args.n))
+			end
+			return old(self, ...)
+		end))
+	end)
+	shotHooked = ok and typeof(old) == "function"
+end
+
+local function redirectShotFallback()
+	if shotHooked or unloaded or not flags.aimbot then
 		return
 	end
-	if camera.CameraType == Enum.CameraType.Scriptable and not flags.farm then
-		camera.CameraType = Enum.CameraType.Custom
-	end
-	local aimPart = body.Parent:FindFirstChild("UpperTorso") or body.Parent:FindFirstChild("Torso") or body
-	local screenPos = camera:WorldToViewportPoint(aimPart.Position)
-	if screenPos.Z < 0 then
-		return
-	end
-	local goalX = screenPos.X
-	local goalY = screenPos.Y
-	if typeof(mousemoveabs) == "function" then
-		mousemoveabs(goalX, goalY)
-		return
-	end
-	local mouse = UserInputService:GetMouseLocation()
-	local dx = goalX - mouse.X
-	local dy = goalY - mouse.Y
-	if math.abs(dx) < 0.5 and math.abs(dy) < 0.5 then
-		return
-	end
-	if typeof(mousemoverel) == "function" then
-		mousemoverel(dx * mouseScaleX, dy * mouseScaleY)
-		local after = UserInputService:GetMouseLocation()
-		local movedX = after.X - mouse.X
-		local movedY = after.Y - mouse.Y
-		if math.abs(movedX) > 1 and math.abs(dx) > 1 then
-			mouseScaleX = math.clamp((dx * mouseScaleX) / movedX, 0.25, 12)
-		end
-		if math.abs(movedY) > 1 and math.abs(dy) > 1 then
-			mouseScaleY = math.clamp((dy * mouseScaleY) / movedY, 0.25, 12)
-		end
-		local remainX = goalX - after.X
-		local remainY = goalY - after.Y
-		if math.abs(remainX) > 1 or math.abs(remainY) > 1 then
-			mousemoverel(remainX * mouseScaleX, remainY * mouseScaleY)
-		end
-	else
-		pcall(function()
-			game:GetService("VirtualInputManager"):SendMouseMoveEvent(goalX, goalY, game)
-		end)
+	local character = localPlayer.Character
+	local gun = character and character:FindFirstChild("Gun")
+	local aim = murdererAimPoint(true)
+	if gun and aim then
+		fireGunAt(gun, aim)
 	end
 end
 
-RunService:BindToRenderStep("MM2AimLock", Enum.RenderPriority.Last.Value, lockOntoBody)
+installShotRedirect()
 
 track(UserInputService.InputBegan, function(input, processed)
 	if UserInputService:GetFocusedTextBox() then return end
 	if not processed and not listening and input.UserInputType == Enum.UserInputType.Keyboard and studio.favoriteKey(input) then return end
 	if input.UserInputType == Enum.UserInputType.MouseButton1 then
-		lockOntoBody()
+		redirectShotFallback()
 		if flags.clicktp and not processed then
 			local character = localPlayer.Character
 			local root = character and character:FindFirstChild("HumanoidRootPart")
@@ -4305,10 +4406,117 @@ local function stayActive()
 	VirtualUser:ClickButton2(Vector2.new())
 end
 
-local function onBagFull()
-	farmBagFull = true
-	setFlag("farm", false)
-	status.Text = "Farm stopped at 40 estimated coins"
+-- Read only the game's bag widget. Disappearing targets don't confirm a pickup.
+function bag.readHud(now)
+	local gui = localPlayer:FindFirstChildOfClass("PlayerGui")
+	if not gui then return nil end
+	-- Include hidden templates so a newly visible Full! can be read on the next poll.
+	if not bag.hud or now >= bag.nextScan then
+		bag.nextScan = now + 3
+		bag.hud = {}
+		for _, item in gui:GetDescendants() do
+			local isText = item:IsA("TextLabel") or item:IsA("TextButton")
+			local isIcon = item:IsA("ImageLabel") and item.Name:lower() == "full"
+			if (isText or isIcon) and not item:IsDescendantOf(screen) then
+				local value = if isText then item.ContentText else ""
+				if isIcon or value:match("^%s*%d") or value:lower():match("^%s*full") then
+					table.insert(bag.hud, item)
+				end
+			end
+		end
+	end
+
+	local function visible(item)
+		while item and item ~= gui do
+			if item:IsA("GuiObject") and not item.Visible then return false end
+			if item:IsA("ScreenGui") and not item.Enabled then return false end
+			if item:IsA("CanvasGroup") and item.GroupTransparency >= 1 then return false end
+			item = item.Parent
+		end
+		return item == gui
+	end
+
+	local function inCoinBag(item)
+		local node = item
+		while node and node ~= gui do
+			local name = node.Name:lower():gsub("[_%s]", "")
+			if name == "coinbag" then return true end
+			if name == "coinbags" then
+				local coin = node:FindFirstChild("Coin", true)
+				return not coin or item == coin or item:IsDescendantOf(coin)
+			end
+			node = node.Parent
+		end
+		return false
+	end
+
+	local viewport = camera and camera.ViewportSize
+	local numbers, markers = {}, {}
+	local count, capacity, ambiguous
+	for _, item in bag.hud do
+		if not item:IsDescendantOf(gui) then continue end
+		local icon = item:IsA("ImageLabel")
+		if icon and item.ImageTransparency >= 1 then continue end
+		if not icon and item.TextTransparency >= 1 and item.TextStrokeTransparency >= 1 then continue end
+		local value = if icon then "full!" else item.ContentText:lower():gsub("%s+", "")
+		local marker = value:match("^full!*$")
+		local amount, maximum = value:match("^(%d+)/(%d+)$")
+		local number = tonumber(amount or value:match("^%d+$") or "")
+		if not (marker or number) or not visible(item) then continue end
+		local named = inCoinBag(item)
+		if named then
+			if marker and not icon then return true, "Full!" end
+			if maximum and tonumber(maximum) > 0 then
+				count, capacity = number, tonumber(maximum)
+			elseif number and not capacity then
+				if count and count ~= number then ambiguous = true end
+				count = number
+			end
+		end
+
+		-- For unfamiliar HUD layouts, a lone number or unrelated Full label isn't enough.
+		if viewport and (marker or number == bag.limit) then
+			local center = item.AbsolutePosition + item.AbsoluteSize * 0.5
+			if center.X >= viewport.X * 0.72 and center.X <= viewport.X
+				and center.Y >= viewport.Y * 0.66 and center.Y <= viewport.Y then
+				if marker then
+					table.insert(markers, center)
+				elseif not maximum or number >= tonumber(maximum) then
+					table.insert(numbers, center)
+				end
+			end
+		end
+	end
+	for _, marker in markers do
+		for _, number in numbers do
+			if math.abs(marker.X - number.X) <= 70 and math.abs(marker.Y - number.Y) <= 85 then
+				return true, bag.limit .. " Full!"
+			end
+		end
+	end
+	if not count or (ambiguous and not capacity) then
+		if #numbers > 0 then return false, bag.limit .. " seen · checking Full!" end
+		if #markers > 0 then return false, "Full! seen · checking " .. bag.limit end
+		return nil
+	end
+	local limit = capacity or bag.limit
+	return count >= limit, count .. "/" .. limit
+end
+
+local function onBagFull(reading)
+	if bag.full or not flags.farm or unloaded then return end
+	bag.full = true
+	local character = localPlayer.Character
+	bag.outcome = if options.resetOnFull then "Full · paused" else "Full · reset off"
+	pauseFarm("Bag full (" .. reading .. "). Waiting for next round")
+	if options.resetOnFull and character and character == localPlayer.Character
+		and not unloaded and bag.container and getCoinContainer() == bag.container then
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if humanoid and humanoid.Health > 0 then
+			humanoid.Health = 0
+			bag.outcome = if humanoid.Health <= 0 then "Full · reset requested" else "Full · reset failed"
+		end
+	end
 end
 
 local arraySignature = ""
@@ -4318,7 +4526,12 @@ local function refreshArray()
 	for _, id in moduleOrder do
 		local enabled = flags[id] == true or (id == "farm" and farmHold)
 		if enabled and id ~= "tpgun" then
-			table.insert(names, moduleInfo[id].name)
+			local name = moduleInfo[id].name
+			if id == "farm" then
+				local detail = bag.outcome or (if flags.farm then bag.lastReading or "Checking bag" else "Waiting")
+				name = name .. " · " .. detail
+			end
+			table.insert(names, name)
 		end
 	end
 	local signature = table.concat(names, "\n")
@@ -4355,29 +4568,25 @@ end
 task.spawn(function()
 	local lastRolePoll = 0
 	while not unloaded do
-		refreshArray()
 		local now = os.clock()
 		if (flags.esp or flags.aimbot or flags.autoshoot or flags.fling) and now - lastRolePoll > 0.6 then
 			lastRolePoll = now
 			refreshRoleCache()
 		end
 		task.wait(0.3)
+	end
+end)
+
+-- HUD and pause checks must keep running even when a role request yields.
+task.spawn(function()
+	while not unloaded do
+		refreshArray()
+		task.wait(0.3)
 		if unloaded then
 			return
 		end
 		local container = getCoinContainer()
-		if container then
-			coinsGoneAt = nil
-		else
-			if not coinsGoneAt then
-				coinsGoneAt = os.clock()
-			elseif os.clock() - coinsGoneAt > 1.0 then
-				coinsCollected = 0
-				farmBagFull = false
-				diedDuringRound = false
-				table.clear(countedCoins)
-			end
-		end
+		bag.observe(container, os.clock())
 		if flags.farm and not flinging and not canFarmNow() then
 			if not playerIsAlive() and container then
 				diedDuringRound = true
@@ -4385,8 +4594,28 @@ task.spawn(function()
 			else
 				pauseFarm()
 			end
-		elseif farmHold and not flags.farm and not flinging and not farmBagFull and canFarmNow() then
+		elseif farmHold and not flags.farm and not flinging and canFarmNow() then
 			setFlag("farm", true)
+		end
+		if flags.farm and not flinging then
+			local ok, full, reading = pcall(bag.readHud, os.clock())
+			if not ok then
+				if bag.lastReading ~= "HUD error" then warn("Coin bag read failed", full) end
+				full, reading = nil, nil
+			end
+			if full and bag.pending == localPlayer.Character then
+				onBagFull(reading)
+			else
+				-- Require two consecutive readings for the same character.
+				bag.pending = if full then localPlayer.Character else nil
+				local message = if reading then "Coin bag " .. reading elseif ok then "HUD not found" else "HUD error"
+				if message ~= bag.lastReading then
+					bag.lastReading = message
+					status.Text = message
+				end
+			end
+		else
+			bag.pending = nil
 		end
 	end
 end)
@@ -4449,21 +4678,12 @@ track(RunService.Heartbeat, function()
 
 	local targetGone = farmTargetKey and (not farmTargetKey:IsDescendantOf(workspace) or (coinHadTouch and not coinHasTouch(farmTargetKey)))
 	if targetGone then
-		if not countedCoins[farmTargetKey] then
-			countedCoins[farmTargetKey] = true
-			coinsCollected += 1
-			status.Text = coinsCollected .. "/40 coins"
-		end
 		skippedCoins[farmTargetKey] = true
 		farmTarget = nil
 		farmTargetKey = nil
 		coinAttempt = nil
 		coinHadTouch = false
 		farmPhase = "drop"
-		if coinsCollected >= 40 then
-			onBagFull()
-			return
-		end
 	end
 
 	if not farmTarget or not farmTargetKey or skippedCoins[farmTargetKey] then
